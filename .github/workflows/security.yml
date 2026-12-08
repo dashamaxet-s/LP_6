@@ -1,0 +1,61 @@
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install security tools
+        run: pip install bandit pip-audit
+
+      # ===== SAST: проверка кода =====
+      - name: SAST (bandit) - gateway
+        run: bandit -r gateway/app/ --severity-level high
+
+      - name: SAST (bandit) - storage
+        run: bandit -r storage/app/ --severity-level high
+
+      # ===== SCA: проверка зависимостей =====
+      - name: SCA (pip-audit) - gateway
+        run: pip-audit -r gateway/requirements.txt
+
+      - name: SCA (pip-audit) - storage
+        run: pip-audit -r storage/requirements.txt
+
+  # ===== Сканирование Docker-образов (trivy) =====
+  image-scan:
+    runs-on: ubuntu-latest
+    needs: scan
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build gateway image
+        run: docker build -t lp_6-gateway ./gateway
+
+      - name: Build storage image
+        run: docker build -t lp_6-storage ./storage
+
+      - name: Trivy scan (gateway)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: 'lp_6-gateway'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '1'
+
+      - name: Trivy scan (storage)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: 'lp_6-storage'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '1'
